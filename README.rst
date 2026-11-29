@@ -53,6 +53,40 @@ Usage
         schedule.run_pending()
         time.sleep(1)
 
+Pausing and Resuming Jobs by Tag
+--------------------------------
+
+You can temporarily suspend a group of jobs by tag without removing them from
+the scheduler.  Call ``pause(tag)`` and those jobs will be skipped by
+``run_pending()`` until you call ``resume(tag)``.
+
+.. code-block:: python
+
+    import schedule
+
+    def sync():
+        print("syncing…")
+
+    def report():
+        print("reporting…")
+
+    schedule.every(10).seconds.do(sync).tag("sync")
+    schedule.every(30).seconds.do(report).tag("reporting")
+
+    # Pause all jobs tagged "sync" – they won't run until resumed
+    schedule.pause("sync")
+
+    schedule.run_pending()   # only "reporting" jobs run here
+
+    # Later, re-enable the paused jobs
+    schedule.resume("sync")
+
+    schedule.run_pending()   # both jobs run again
+
+If a job carries multiple tags and *any* of them is paused, the job is skipped.
+The same API is available on ``Scheduler`` instances: ``scheduler.pause(tag)``
+and ``scheduler.resume(tag)``.
+
 Documentation
 -------------
 

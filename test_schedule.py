@@ -1588,6 +1588,88 @@ class SchedulerTests(TestCase):
         schedule.clear()
         assert len(schedule.jobs) == 0
 
+    def test_pause_resumes_skips_tagged_jobs(self):
+        """Paused-tag jobs are skipped by run_pending until resumed."""
+        scheduler = schedule.Scheduler()
+        mock_job = make_mock_job()
+        other_job = make_mock_job()
+
+        with mock_datetime(2020, 1, 1, 0, 0):
+            scheduler.every().second.do(mock_job).tag("sync")
+            scheduler.every().second.do(other_job).tag("reporting")
+
+        scheduler.pause("sync")
+
+        with mock_datetime(2020, 1, 1, 0, 0, 1):
+            scheduler.run_pending()
+
+        assert mock_job.call_count == 0
+        assert other_job.call_count == 1
+
+        scheduler.resume("sync")
+
+        with mock_datetime(2020, 1, 1, 0, 0, 2):
+            scheduler.run_pending()
+
+        assert mock_job.call_count == 1
+        assert other_job.call_count == 2
+
+    def test_pause_multi_tag_any_match_skips(self):
+        """A job with multiple tags is skipped if any of its tags is paused."""
+        scheduler = schedule.Scheduler()
+        mock_job = make_mock_job()
+
+        with mock_datetime(2020, 1, 1, 0, 0):
+            scheduler.every().second.do(mock_job).tag("sync", "critical")
+
+        scheduler.pause("sync")
+
+        with mock_datetime(2020, 1, 1, 0, 0, 1):
+            scheduler.run_pending()
+
+        assert mock_job.call_count == 0
+
+    def test_resume_non_paused_tag_is_noop(self):
+        """Resuming a tag that was never paused does not raise."""
+        scheduler = schedule.Scheduler()
+        scheduler.resume("nonexistent")  # should not raise
+
+    def test_pause_resume_module_level(self):
+        """Module-level pause/resume delegates to the default scheduler."""
+        mock_job = make_mock_job()
+
+        with mock_datetime(2020, 1, 1, 0, 0):
+            schedule.every().second.do(mock_job).tag("batch")
+
+        schedule.pause("batch")
+
+        with mock_datetime(2020, 1, 1, 0, 0, 1):
+            schedule.run_pending()
+
+        assert mock_job.call_count == 0
+
+        schedule.resume("batch")
+
+        with mock_datetime(2020, 1, 1, 0, 0, 2):
+            schedule.run_pending()
+
+        assert mock_job.call_count == 1
+
+    def test_pause_does_not_affect_untagged_jobs(self):
+        """Pausing a tag leaves untagged jobs unaffected."""
+        scheduler = schedule.Scheduler()
+        mock_job = make_mock_job()
+
+        with mock_datetime(2020, 1, 1, 0, 0):
+            scheduler.every().second.do(mock_job)  # no tags
+
+        scheduler.pause("anything")
+
+        with mock_datetime(2020, 1, 1, 0, 0, 1):
+            scheduler.run_pending()
+
+        assert mock_job.call_count == 1
+
     def test_misconfigured_job_wont_break_scheduler(self):
         """
         Ensure an interrupted job definition chain won't break
