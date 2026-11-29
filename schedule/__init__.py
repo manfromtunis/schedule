@@ -85,6 +85,7 @@ class Scheduler:
 
     def __init__(self) -> None:
         self.jobs: List[Job] = []
+        self._paused_tags: Set[Hashable] = set()
 
     def run_pending(self) -> None:
         """
@@ -96,7 +97,11 @@ class Scheduler:
         in one hour increments then your job won't be run 60 times in
         between but only once.
         """
-        runnable_jobs = (job for job in self.jobs if job.should_run)
+        runnable_jobs = (
+            job
+            for job in self.jobs
+            if job.should_run and not self._paused_tags.intersection(job.tags)
+        )
         for job in sorted(runnable_jobs):
             self._run_job(job)
 
@@ -158,6 +163,30 @@ class Scheduler:
             self.jobs.remove(job)
         except ValueError:
             logger.debug('Cancelling not-scheduled job "%s"', str(job))
+
+    def pause(self, tag: Hashable) -> None:
+        """
+        Pause execution of jobs with the given tag.
+
+        :meth:`run_pending` will skip any job that carries this tag until
+        :meth:`resume` is called with the same tag.
+
+        :param tag: The tag identifying the jobs to pause
+        """
+        logger.debug('Pausing jobs tagged "%s"', tag)
+        self._paused_tags.add(tag)
+
+    def resume(self, tag: Hashable) -> None:
+        """
+        Resume execution of jobs with the given tag.
+
+        Clears the pause applied by a previous :meth:`pause` call.  If the tag
+        was not paused this is a no-op.
+
+        :param tag: The tag identifying the jobs to resume
+        """
+        logger.debug('Resuming jobs tagged "%s"', tag)
+        self._paused_tags.discard(tag)
 
     def every(self, interval: int = 1) -> "Job":
         """
@@ -894,6 +923,20 @@ def idle_seconds() -> Optional[float]:
     :data:`default scheduler instance <default_scheduler>`.
     """
     return default_scheduler.idle_seconds
+
+
+def pause(tag: Hashable) -> None:
+    """Calls :meth:`pause <Scheduler.pause>` on the
+    :data:`default scheduler instance <default_scheduler>`.
+    """
+    default_scheduler.pause(tag)
+
+
+def resume(tag: Hashable) -> None:
+    """Calls :meth:`resume <Scheduler.resume>` on the
+    :data:`default scheduler instance <default_scheduler>`.
+    """
+    default_scheduler.resume(tag)
 
 
 def repeat(job, *args, **kwargs):
